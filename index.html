@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quote Unit Comparator</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header>
+  <h1>Quote Unit Comparator</h1>
+  <p class="sub">Paste a supplier quote table, normalise every line to one base unit, rank per product. Nothing leaves your browser.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1. Paste or drop a quote table</h2>
+    <p class="hint">One line per quote. Columns separated by tab, comma, semicolon or pipe. Header row optional. Expected columns: <code>product, pack size, unit, price</code>. Unit examples: <code>kg, g, lb, L, ml, gal, sheets, pack</code>.</p>
+    <textarea id="input" spellcheck="false" placeholder="product,pack size,unit,price
+Flour,25,kg,18.40
+Flour,1000,g,0.95
+Olive oil,5,L,42.00
+Paper,500,sheets,3.20"></textarea>
+    <div id="dropzone" class="dropzone">Drop a .csv or .txt file here</div>
+    <div class="row">
+      <button id="loadSample" type="button">Load sample</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Base unit &amp; currency</h2>
+    <div class="grid">
+      <label>Base unit
+        <select id="baseUnit">
+          <option value="kg">per kg</option>
+          <option value="L">per liter</option>
+          <option value="100sheets">per 100 sheets</option>
+        </select>
+      </label>
+      <label>Currency rate (multiplier, optional)
+        <input id="rate" type="number" step="any" min="0" placeholder="e.g. 1.08">
+      </label>
+      <label>Currency label
+        <input id="currencyLabel" type="text" placeholder="e.g. EUR" maxlength="8">
+      </label>
+    </div>
+    <p class="hint">Rate multiplies every price before ranking. Leave blank for no conversion.</p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Ranked comparison</h2>
+    <div id="status" class="status" role="status"></div>
+    <div class="table-wrap">
+      <table id="results">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Quote</th>
+            <th>Normalised</th>
+            <th>Rank</th>
+            <th>Flag</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="row">
+      <button id="exportCsv" type="button">Export CSV</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Offline tool. All parsing and arithmetic run locally in your browser.</p>
+</footer>
+
+<script src="assets/logic.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
