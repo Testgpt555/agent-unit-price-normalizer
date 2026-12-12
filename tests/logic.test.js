@@ -5,103 +5,113 @@ var L = require("../assets/logic.js");
 
 var checks = 0;
 function ok(cond, msg) {
+  checks++;
   assert.ok(cond, msg);
-  checks++;
 }
-function eq(a, b, msg) {
-  assert.strictEqual(a, b, msg);
+function eq(actual, expected, msg) {
   checks++;
+  assert.strictEqual(actual, expected, msg);
 }
-function close(a, b, msg) {
-  assert.ok(Math.abs(a - b) < 1e-6, msg + " (got " + a + ", want " + b + ")");
+function close(actual, expected, tol, msg) {
   checks++;
+  assert.ok(Math.abs(actual - expected) <= tol, msg + " (got " + actual + ", expected ~" + expected + ")");
 }
 
 try {
-  // parseTable basics
-  var parsed = L.parseTable("product,pack size,unit,price\nFlour,25,kg,18.40\nFlour,1000,g,0.95");
-  eq(parsed.rows.length, 2, "parses two data rows");
-  eq(parsed.errors.length, 0, "no parse errors");
-  eq(parsed.rows[0].product, "Flour", "product parsed");
-  close(parsed.rows[0].packSize, 25, "pack size parsed");
-  close(parsed.rows[0].price, 18.4, "price parsed");
+  // parseNumber
+  eq(L.parseNumber("18.40"), 18.4, "parseNumber plain decimal");
+  eq(L.parseNumber("$1,234.50"), 1234.5, "parseNumber currency + thousands");
+  eq(L.parseNumber("1,5"), 1.5, "parseNumber comma decimal");
+  ok(isNaN(L.parseNumber("abc")), "parseNumber rejects text");
+  ok(isNaN(L.parseNumber("")), "parseNumber rejects empty");
 
-  // header skipped
-  var withHeader = L.parseTable("Product, Pack Size, Unit, Price\nRice,10,kg,12");
-  eq(withHeader.rows.length, 1, "header row skipped");
+  // parseQuoteText: header skip + valid rows
+  var text = [
+    "Product,Pack size,Unit,Price",
+    "Flour,25,kg,18.40",
+    "Sugar,1000,g,1.95",
+    "Bad row only three,kg,1"
+  ].join("\n");
+  var parsed = L.parseQuoteText(text);
+  eq(parsed.rows.length, 2, "parseQuoteText keeps 2 valid rows");
+  eq(parsed.errors.length, 1, "parseQuoteText reports 1 error");
+  eq(parsed.rows[0].product, "Flour", "first product parsed");
+  eq(parsed.rows[0].unit, "kg", "unit normalized to lowercase");
+  close(parsed.rows[1].packSize, 1000, 1e-9, "pack size parsed");
 
-  // bad rows reported
-  var bad = L.parseTable("Flour,0,kg,5\nFlour,1,kg,abc\nFlour,1,zzz,5");
-  eq(bad.rows.length, 0, "bad rows rejected");
-  eq(bad.errors.length, 3, "three errors reported");
+  // tab-separated input
+  var tabbed = L.parseQuoteText("Paper\t500\tsheets\t4.20");
+  eq(tabbed.rows.length, 1, "tab-separated row parsed");
+  eq(tabbed.rows[0].unit, "sheets", "tab-separated unit parsed");
 
-  // dimension detection
-  eq(L.dimensionOf("kg"), "mass", "kg is mass");
-  eq(L.dimensionOf("L"), "volume", "L is volume");
-  eq(L.dimensionOf("sheets"), "count", "sheets is count");
-  eq(L.dimensionOf("banana"), null, "unknown unit is null");
+  // normalizeRow: mass to per kg
+  var r1 = L.normalizeRow({ product: "Flour", packSize: 1000, unit: "g", price: 2 }, "kg", 1);
+  ok(r1.ok, "normalizeRow g->kg ok");
+  close(r1.value, 2, 1e-9, "1000 g for 2 => 2 per kg");
 
-  // normaliseRow: 25 kg for 18.40 -> per kg 0.736
-  var n = L.normaliseRow({ product: "Flour", packSize: 25, unit: "kg", price: 18.4, line: 1 }, "kg", null);
-  close(n.perBase, 0.736, "25kg/18.40 -> 0.736 per kg");
+  var r2 = L.normalizeRow({ product: "Flour", packSize: 25, unit: "kg", price: 18.4 }, "kg", 1);
+  close(r2.value, 0.736, 1e-9, "25 kg for 18.40 => 0.736 per kg");
 
-  // 1000 g for 0.95 -> per kg 0.95
-  var n2 = L.normaliseRow({ product: "Flour", packSize: 1000, unit: "g", price: 0.95, line: 2 }, "kg", null);
-  close(n2.perBase, 0.95, "1000g/0.95 -> 0.95 per kg");
+  // rate multiplier
+  var r3 = L.normalizeRow({ product: "Flour", packSize: 25, unit: "kg", price: 18.4 }, "kg", 2);
+  close(r3.value, 1.472, 1e-9, "rate doubles normalized price");
 
-  // rate applied
-  var n3 = L.normaliseRow({ product: "Flour", packSize: 25, unit: "kg", price: 18.4, line: 1 }, "kg", 2);
-  close(n3.perBase, 1.472, "rate doubles per-kg price");
+  // volume to per liter
+  var r4 = L.normalizeRow({ product: "Oil", packSize: 750, unit: "ml", price: 7.1 }, "l", 1);
+  close(r4.value, 7.1 / 0.75, 1e-9, "750 ml for 7.10 => per liter");
 
-  // dimension mismatch -> null
-  var n4 = L.normaliseRow({ product: "Oil", packSize: 5, unit: "L", price: 42, line: 1 }, "kg", null);
-  eq(n4, null, "volume row skipped for kg base");
+  // count to per 100 sheets
+  var r5 = L.normalizeRow({ product: "Paper", packSize: 500, unit: "sheets", price: 4.2 }, "100sheets", 1);
+  close(r5.value, 0.84, 1e-9, "500 sheets for 4.20 => 0.84 per 100 sheets");
 
-  // per 100 sheets
-  var n5 = L.normaliseRow({ product: "Paper", packSize: 500, unit: "sheets", price: 3.2, line: 1 }, "100sheets", null);
-  close(n5.perBase, 0.64, "500 sheets/3.20 -> 0.64 per 100 sheets");
+  // dimension mismatch
+  var r6 = L.normalizeRow({ product: "Flour", packSize: 1, unit: "l", price: 1 }, "kg", 1);
+  ok(!r6.ok, "volume unit rejected for mass base");
 
-  // compare ranks and flags cheapest
+  // buildComparison ranking + cheapest flag
   var rows = [
-    { product: "Flour", packSize: 25, unit: "kg", price: 18.4, line: 1 },
-    { product: "Flour", packSize: 1000, unit: "g", price: 0.95, line: 2 },
-    { product: "Flour", packSize: 50, unit: "lb", price: 30, line: 3 }
+    { product: "Flour", packSize: 25, unit: "kg", price: 18.4 },
+    { product: "Flour", packSize: 1000, unit: "g", price: 0.95 },
+    { product: "Sugar", packSize: 5, unit: "kg", price: 9.1 },
+    { product: "Sugar", packSize: 1000, unit: "g", price: 1.95 }
   ];
-  var cmp = L.compare(rows, "kg", null);
-  eq(cmp.groups.length, 1, "one product group");
-  eq(cmp.groups[0].items.length, 3, "three items");
-  eq(cmp.groups[0].items[0].cheapest, true, "first is cheapest");
-  eq(cmp.groups[0].items[0].rank, 1, "first rank is 1");
-  eq(cmp.groups[0].items[2].cheapest, false, "last not cheapest");
-  ok(cmp.groups[0].items[0].perBase <= cmp.groups[0].items[1].perBase, "sorted ascending");
+  var comp = L.buildComparison(rows, "kg", 1);
+  eq(comp.groups.length, 2, "two product groups");
+  var flour = comp.groups[0];
+  eq(flour.items.length, 2, "flour has two items");
+  ok(flour.items[0].cheapest, "first flour item flagged cheapest");
+  ok(!flour.items[1].cheapest, "second flour item not cheapest");
+  eq(flour.items[0].rank, 1, "cheapest rank is 1");
+  eq(flour.items[1].rank, 2, "second rank is 2");
+  ok(flour.items[0].normalized <= flour.items[1].normalized, "items sorted ascending");
+  close(flour.items[1].savingsVsCheapest, flour.items[1].normalized - flour.items[0].normalized, 1e-12, "savings computed");
 
-  // skipped rows counted
-  var mixed = [
-    { product: "Flour", packSize: 25, unit: "kg", price: 18.4, line: 1 },
-    { product: "Oil", packSize: 5, unit: "L", price: 42, line: 2 }
-  ];
-  var cmp2 = L.compare(mixed, "kg", null);
-  eq(cmp2.skipped.length, 1, "one skipped row");
-  eq(cmp2.groups.length, 1, "one group after skip");
+  // skipped rows recorded
+  var mixed = L.buildComparison([
+    { product: "Flour", packSize: 1, unit: "kg", price: 1 },
+    { product: "Flour", packSize: 1, unit: "l", price: 1 }
+  ], "kg", 1);
+  eq(mixed.skipped.length, 1, "mismatched row skipped");
+  eq(mixed.groups[0].items.length, 1, "only valid row kept");
 
-  // CSV output
-  var csv = L.toCsv(cmp, "EUR");
+  // toCSV
+  var csv = L.toCSV(comp, "EUR");
+  ok(csv.indexOf("Product") === 0, "CSV starts with header");
+  ok(csv.indexOf("cheapest") === -1, "CSV uses yes/no not word cheapest");
+  ok(csv.indexOf("yes") !== -1, "CSV marks cheapest with yes");
   var csvLines = csv.split("\n");
-  eq(csvLines[0], "product,pack_size,unit,price,effective_price,per_base,rank,cheapest", "csv header");
-  eq(csvLines.length, 4, "csv header + 3 rows");
-  ok(csvLines[1].indexOf("yes") !== -1, "cheapest marked yes in csv");
+  eq(csvLines.length, 5, "CSV has header + 4 rows");
 
-  // CSV escaping
-  var esc = L.toCsv({ groups: [{ product: "A,B", items: [{ product: "A,B", packSize: 1, unit: "kg", price: 1, effectivePrice: 1, perBase: 1, rank: 1, cheapest: true }] }] }, "");
-  ok(esc.indexOf('"A,B"') !== -1, "csv escapes commas");
+  // formatNumber
+  eq(L.formatNumber(1.23456, 2), "1.23", "formatNumber rounds");
+  eq(L.formatNumber(NaN), "—", "formatNumber handles NaN");
 
-  // baseSpec
-  eq(L.baseSpec("kg").dimension, "mass", "kg base dimension");
-  eq(L.baseSpec("100sheets").perBase, 100, "100sheets perBase");
-  eq(L.baseSpec("nope"), null, "unknown base null");
+  // baseUnitLabel
+  eq(L.baseUnitLabel("kg"), "per kg", "label kg");
+  eq(L.baseUnitLabel("100sheets"), "per 100 sheets", "label 100sheets");
 
   console.log("ok - " + checks + " checks passed");
 } catch (err) {
-  console.error("not ok - " + (err && err.message ? err.message : err));
+  console.error("FAIL - " + (err && err.message ? err.message : err));
   process.exit(1);
 }
